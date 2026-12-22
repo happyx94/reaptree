@@ -88,6 +88,12 @@ func treeAlive(cmd *exec.Cmd) bool {
 	return !processDone(cmd)
 }
 
+// processDone reports whether cmd's process has been waited for. After that
+// its pid may belong to someone else.
+func processDone(cmd *exec.Cmd) bool {
+	return errors.Is(cmd.Process.Signal(syscall.Signal(0)), os.ErrProcessDone)
+}
+
 func ignoreGone(err error) error {
 	if err == syscall.ESRCH {
 		return nil

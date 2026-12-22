@@ -45,7 +45,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"syscall"
 	"time"
 )
 
@@ -191,12 +190,6 @@ func Cancel(cmd *exec.Cmd, grace time.Duration) func() error {
 		}
 		return stopGracefully(cmd, grace)
 	}
-}
-
-// processDone reports whether cmd's process has been waited for. After that
-// its pid may belong to someone else.
-func processDone(cmd *exec.Cmd) bool {
-	return errors.Is(cmd.Process.Signal(syscall.Signal(0)), os.ErrProcessDone)
 }
 
 // pollUntil calls alive every 20ms until it returns false or grace passes.

@@ -21,3 +21,4 @@ func kill(*exec.Cmd) error                          { return errUnsupported }
 func signal(*exec.Cmd, os.Signal) error             { return errUnsupported }
 func stopGracefully(*exec.Cmd, time.Duration) error { return errUnsupported }
 func killPID(int) error                             { return errUnsupported }
+func processDone(*exec.Cmd) bool                    { return true }

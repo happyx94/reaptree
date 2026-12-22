@@ -259,15 +259,29 @@ func kill(cmd *exec.Cmd) error {
 	return killUnprepared(cmd)
 }
 
+// processDone reports whether cmd's process has been waited for. After that
+// its pid may belong to someone else. Wait releases the process handle, and
+// os.Process then reports EINVAL instead of os.ErrProcessDone.
+func processDone(cmd *exec.Cmd) bool {
+	return waitedErr(cmd.Process.Signal(syscall.Signal(0)))
+}
+
+func waitedErr(err error) bool {
+	return errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.EINVAL)
+}
+
 // killUnprepared kills a tree that is not in a job. The child is killed
 // through os.Process, which holds a handle and so can never hit a reused
-// pid. If it reports that the process was already waited for, the pid is
-// stale and the descendants are left alone.
+// pid. Once the child has been waited for its pid is stale, and the
+// descendants are left alone.
 func killUnprepared(cmd *exec.Cmd) error {
+	if processDone(cmd) {
+		return nil
+	}
 	kids, _ := treeSnapshot(cmd.Process.Pid)
 	err := cmd.Process.Kill()
-	if errors.Is(err, os.ErrProcessDone) {
-		return nil
+	if waitedErr(err) {
+		return nil // waited for while we were looking
 	}
 	if err != nil && exited(cmd.Process.Pid) {
 		err = nil // exited but not waited for yet
@@ -334,6 +348,9 @@ func stopGracefully(cmd *exec.Cmd, grace time.Duration) error {
 		return kill(cmd)
 	}
 	kids, _ := treeSnapshot(cmd.Process.Pid)
+	if processDone(cmd) {
+		return kill(cmd) // waited for while we were looking; pid is stale
+	}
 	if err := signal(cmd, os.Interrupt); err != nil {
 		return kill(cmd)
 	}

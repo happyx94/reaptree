@@ -138,28 +138,64 @@ func TestCommandContext(t *testing.T) {
 }
 
 func TestCancelGraceKills(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	dir := t.TempDir()
-	cmd := reaptree.CommandContext(ctx, testExe(t))
-	cmd.Env = append(os.Environ(), envMode+"=parent", envDir+"="+dir)
-	cmd.Cancel = reaptree.Cancel(cmd, 2*time.Second)
-	cmd.WaitDelay = 20 * time.Second
-	if err := reaptree.Start(cmd); err != nil {
+	for _, tc := range []struct {
+		name string
+		run  func(*exec.Cmd) error
+	}{
+		{"Start", func(cmd *exec.Cmd) error {
+			if err := reaptree.Start(cmd); err != nil {
+				return err
+			}
+			return cmd.Wait()
+		}},
+		// On Windows this has no job and uses the snapshot taken at signal time.
+		{"Run", (*exec.Cmd).Run},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			dir := t.TempDir()
+			cmd := reaptree.CommandContext(ctx, testExe(t))
+			cmd.Env = append(os.Environ(), envMode+"=parent", envDir+"="+dir, envTerm+"=ignore")
+			cmd.Cancel = reaptree.Cancel(cmd, 500*time.Millisecond)
+			cmd.WaitDelay = 20 * time.Second
+			done := make(chan error, 1)
+			go func() { done <- tc.run(cmd) }()
+			parent, leaf := readPID(t, dir, "parent"), readPID(t, dir, "leaf")
+			cleanup(t, parent, leaf)
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(15 * time.Second):
+				t.Fatal("Wait did not return after cancel")
+			}
+			waitGone(t, parent)
+			waitGone(t, leaf)
+		})
+	}
+}
+
+func TestCancelAfterExit(t *testing.T) {
+	cmd := exec.Command(testExe(t))
+	cmd.Env = append(os.Environ(), envMode+"=noop")
+	reaptree.Prepare(cmd)
+	if err := cmd.Run(); err != nil {
 		t.Fatal(err)
 	}
-	parent, leaf := readPID(t, dir, "parent"), readPID(t, dir, "leaf")
-	cleanup(t, parent, leaf)
-	cancel()
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	select {
-	case <-done:
-	case <-time.After(15 * time.Second):
-		t.Fatal("Wait did not return after cancel")
+	for _, grace := range []time.Duration{0, time.Second} {
+		if err := reaptree.Cancel(cmd, grace)(); !errors.Is(err, os.ErrProcessDone) {
+			t.Errorf("grace=%v: Cancel after exit = %v, want os.ErrProcessDone", grace, err)
+		}
 	}
-	waitGone(t, parent)
-	waitGone(t, leaf)
+}
+
+func TestKillPIDRefusesOwnTree(t *testing.T) {
+	if err := reaptree.KillPID(os.Getpid()); err == nil {
+		t.Error("KillPID(self) = nil, want error")
+	}
+	if err := reaptree.KillPID(os.Getppid()); err == nil {
+		t.Error("KillPID(parent) = nil, want error")
+	}
 }
 
 // Without Prepare, Kill falls back to walking the process table.

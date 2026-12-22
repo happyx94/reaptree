@@ -30,7 +30,11 @@ defer cancel()
 
 cmd := reaptree.CommandContext(ctx, "npm", "run", "dev")
 cmd.Stdout = os.Stdout
-err := cmd.Run() // on timeout npm, node and everything under them are killed
+if err := reaptree.Start(cmd); err != nil {
+	return err
+}
+defer reaptree.Kill(cmd)
+err := cmd.Wait() // on timeout npm, node and everything under them are killed
 ```
 
 Stop it yourself:
@@ -47,12 +51,16 @@ if err := reaptree.Kill(cmd); err != nil {
 _ = cmd.Wait()
 ```
 
+Call `Kill` when you are done even if the child exited on its own: it cleans
+up leftovers and releases the Windows job. `defer reaptree.Kill(cmd)` works.
+
 SIGTERM first, SIGKILL if it is still running 5 seconds later:
 
 ```go
 cmd := reaptree.CommandContext(ctx, "./server")
 cmd.Cancel = reaptree.Cancel(cmd, 5*time.Second)
 cmd.WaitDelay = 10 * time.Second
+err := reaptree.Start(cmd)
 ```
 
 A process you did not start:
@@ -67,24 +75,29 @@ err := reaptree.KillPID(pid)
 | --- | --- |
 | `Prepare(cmd)` | Set up `cmd.SysProcAttr` before `cmd.Start`/`cmd.Run`. |
 | `Start(cmd)` | `Prepare` + `cmd.Start`. On Windows also puts the tree in a Job Object. |
-| `Kill(cmd)` | Kill the child and all descendants. Fine to call after `Wait`. |
+| `Kill(cmd)` | Kill the child and all descendants. Fine to call soon after `Wait` for commands started with `Start`/`Prepare`. |
 | `Signal(cmd, sig)` | Send a signal to the whole tree. |
-| `CommandContext(ctx, name, args...)` | `exec.CommandContext` whose cancel kills the tree. |
-| `Cancel(cmd, grace)` | A `cmd.Cancel` func: polite signal, then kill after `grace`. |
-| `KillPID(pid)` | Walk the process table and kill pid and its descendants. |
+| `CommandContext(ctx, name, args...)` | `exec.CommandContext` whose cancel kills the tree. Run it with `Start` + `Wait`. |
+| `Cancel(cmd, grace)` | A `cmd.Cancel` func: polite signal, then kill after `grace`. Needs a prepared command. |
+| `KillPID(pid)` | Walk the process table and kill pid and its descendants. Refuses its own process tree and pid 1. |
 
 Processes that already exited are not an error.
 
 ## How it works
 
-- **Linux, macOS, BSDs:** `Prepare` sets `Setpgid`, so the child leads a new
-  process group and its descendants join it. `Kill` sends SIGKILL to the
+Linux, macOS and Windows are tested in CI. BSD and other Unix are best
+effort: same process group code, with the process table read through `ps`.
+
+- **Linux, macOS, other Unix:** `Prepare` sets `Setpgid`, so the child
+  leads a new process group and its descendants join it. `Kill` sends SIGKILL to the
   group. `KillPID` reads `/proc` on Linux, `sysctl kern.proc.all` on macOS and
   `ps` elsewhere; it SIGSTOPs the whole tree before killing it so nothing can
   fork in between.
 - **Windows:** `Start` creates the child suspended, assigns it to a Job Object
   with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, then resumes it. Every
-  descendant is in the job from the start and `Kill` terminates the job.
+  descendant is in the job from the start and `Kill` terminates the job. The
+  job is released when its last process exits, but Windows does not
+  guarantee that notification, so still defer `Kill`.
   `KillPID` walks a Toolhelp snapshot, using process creation times to skip
   stale parent pids.
 
@@ -92,15 +105,24 @@ Processes that already exited are not an error.
 
 - On Unix a descendant that calls `setsid` or `setpgid` (daemons, shells with
   job control) leaves the group and is not killed by `Kill`.
-- If your Go process is killed with SIGKILL, the Unix process group keeps
-  running. On Windows the job closes with your process and the tree dies with
-  it. If you need children to outlive your process on Windows, don't use
-  `Start`.
+- On Unix the process group keeps running when your Go process exits, for
+  any reason. Kill it before exiting. On Windows the job closes with your
+  process and the tree dies with it. If you need children to outlive your
+  process on Windows, don't use `Start`.
+- `Pdeathsig` is not set on Linux. It fires when the OS thread that started
+  the child exits, which the Go runtime does on its own schedule, and it only
+  reaches the direct child.
+- If `SysProcAttr.Pgid` is set to join another process's group, that group
+  is not ours, and `Kill` walks the process table instead.
 - On Windows a command run with `cmd.Run`/`cmd.Start` instead of
   `reaptree.Start` has no job; `Kill` falls back to walking the process list,
   which only works while the child has not been waited for.
 - On Windows `Signal` supports `os.Kill` and `os.Interrupt` (sent as
-  CTRL_BREAK_EVENT, which needs a console shared with the child).
+  CTRL_BREAK_EVENT, which needs a console shared with the child). The child
+  is started with CREATE_NEW_PROCESS_GROUP, so it ignores Ctrl+C typed in
+  the console.
+- `Cancel` with a grace period on Windows without a job (`cmd.Run`) kills
+  the tree as it was when the signal was sent.
 
 ## See also
 

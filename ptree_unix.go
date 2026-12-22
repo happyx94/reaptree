@@ -30,3 +30,18 @@ func descendants(procs map[int]int, root int) []int {
 	}
 	return out
 }
+
+// isAncestor reports whether a is b or one of b's ancestors.
+func isAncestor(procs map[int]int, a, b int) bool {
+	for i := 0; i < 1000 && b > 0; i++ {
+		if b == a {
+			return true
+		}
+		next, ok := procs[b]
+		if !ok || next == b {
+			return false
+		}
+		b = next
+	}
+	return false
+}

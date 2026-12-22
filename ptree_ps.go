@@ -22,6 +22,15 @@ func listProcs() (map[int]int, error) {
 	return parsePS(out), nil
 }
 
+// parentOf returns pid's parent pid.
+func parentOf(pid int) (int, error) {
+	out, err := exec.Command("ps", "-o", "ppid=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(strings.TrimSpace(string(out)))
+}
+
 func parsePS(out []byte) map[int]int {
 	procs := make(map[int]int)
 	sc := bufio.NewScanner(bytes.NewReader(out))

@@ -19,7 +19,10 @@ func ExampleCommandContext() {
 
 	// Cancelling ctx kills "go" and anything it started.
 	cmd := reaptree.CommandContext(ctx, "go", "version")
-	if err := cmd.Run(); err != nil {
+	if err := reaptree.Start(cmd); err != nil {
+		log.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
 		log.Fatal(err)
 	}
 	// Clean up anything that outlived the direct child.

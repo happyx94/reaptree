@@ -5,7 +5,9 @@ package reaptree
 
 import (
 	"os"
+	"os/exec"
 	"testing"
+	"time"
 )
 
 func TestDescendantsCreationTime(t *testing.T) {
@@ -41,4 +43,40 @@ func TestSnapshotSelf(t *testing.T) {
 		}
 	}
 	t.Error("own process missing from snapshot")
+}
+
+func TestJobAutoRelease(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe)
+	cmd.Env = append(os.Environ(), "REAPTREE_TEST_MODE=noop")
+	if err := Start(cmd); err != nil {
+		t.Fatal(err)
+	}
+	j := lookupJob(cmd)
+	if j == nil {
+		t.Fatal("Start did not create a job")
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if lookupJob(cmd) == nil {
+			j.mu.Lock()
+			closed := j.closed
+			j.mu.Unlock()
+			if !closed {
+				t.Error("entry removed but handle not closed")
+			}
+			if err := Kill(cmd); err != nil {
+				t.Errorf("Kill after release: %v", err)
+			}
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Error("job was not released after its last process exited")
 }

@@ -138,6 +138,11 @@ func readPID(t *testing.T, dir, role string) int {
 	return 0
 }
 
+func hasMarker(dir, name string) bool {
+	_, err := os.Stat(filepath.Join(dir, name))
+	return err == nil
+}
+
 // waitGone fails the test if pid is still running after a few seconds.
 func waitGone(t *testing.T, pid int) {
 	t.Helper()

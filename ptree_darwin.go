@@ -17,3 +17,15 @@ func listProcs() (map[int]int, error) {
 	}
 	return procs, nil
 }
+
+// parentOf returns pid's parent pid.
+func parentOf(pid int) (int, error) {
+	kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil {
+		return 0, err
+	}
+	if int(kp.Proc.P_pid) != pid {
+		return 0, unix.ESRCH
+	}
+	return int(kp.Eproc.Ppid), nil
+}

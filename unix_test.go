@@ -10,7 +10,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
@@ -108,11 +107,6 @@ func TestSignalTree(t *testing.T) {
 	}
 }
 
-func hasMarker(dir, name string) bool {
-	_, err := os.Stat(filepath.Join(dir, name))
-	return err == nil
-}
-
 type fakeSignal struct{}
 
 func (fakeSignal) String() string { return "fake" }
@@ -125,7 +119,46 @@ func TestSignalUnsupported(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cmd.Wait()
-	if err := reaptree.Signal(cmd, fakeSignal{}); err == nil {
-		t.Error("Signal with a non-syscall signal returned nil")
+	if err := reaptree.Signal(cmd, fakeSignal{}); !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("Signal with a non-syscall signal = %v, want errors.ErrUnsupported", err)
+	}
+}
+
+func TestKillPIDRefusesInit(t *testing.T) {
+	if err := reaptree.KillPID(1); err == nil {
+		t.Error("KillPID(1) = nil, want error")
+	}
+}
+
+// A command that joined another process's group with Pgid does not own that
+// group. Kill must not take the other process down with it.
+func TestKillForeignGroup(t *testing.T) {
+	dirA := t.TempDir()
+	other := exec.Command(testExe(t))
+	other.Env = append(os.Environ(), envMode+"=leaf", envDir+"="+dirA)
+	if err := reaptree.Start(other); err != nil {
+		t.Fatal(err)
+	}
+	defer other.Wait()
+	defer reaptree.Kill(other)
+	otherPID := readPID(t, dirA, "leaf")
+	cleanup(t, otherPID)
+
+	cmd, dir := helper(t)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: other.Process.Pid}
+	if err := reaptree.Start(cmd); err != nil {
+		t.Fatal(err)
+	}
+	parent, leaf := readPID(t, dir, "parent"), readPID(t, dir, "leaf")
+	cleanup(t, parent, leaf)
+	if err := reaptree.Kill(cmd); err != nil {
+		t.Fatalf("Kill: %v", err)
+	}
+	_ = cmd.Wait()
+	waitGone(t, parent)
+	waitGone(t, leaf)
+	time.Sleep(100 * time.Millisecond)
+	if !alive(otherPID) {
+		t.Error("Kill took down the process that owns the group")
 	}
 }

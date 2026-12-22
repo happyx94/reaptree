@@ -7,17 +7,17 @@ package reaptree
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
+	"time"
 )
 
-var errUnsupported = errors.New("reaptree: unsupported platform")
+var errUnsupported = fmt.Errorf("reaptree: unsupported platform: %w", errors.ErrUnsupported)
 
-var gracefulSignal = os.Interrupt
-
-func prepare(*exec.Cmd)                 {}
-func start(cmd *exec.Cmd) error         { return cmd.Start() }
-func kill(*exec.Cmd) error              { return errUnsupported }
-func signal(*exec.Cmd, os.Signal) error { return errUnsupported }
-func treeAlive(*exec.Cmd) bool          { return false }
-func killPID(int) error                 { return errUnsupported }
+func prepare(*exec.Cmd)                             {}
+func start(cmd *exec.Cmd) error                     { return cmd.Start() }
+func kill(*exec.Cmd) error                          { return errUnsupported }
+func signal(*exec.Cmd, os.Signal) error             { return errUnsupported }
+func stopGracefully(*exec.Cmd, time.Duration) error { return errUnsupported }
+func killPID(int) error                             { return errUnsupported }

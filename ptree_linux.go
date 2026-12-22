@@ -5,6 +5,7 @@ package reaptree
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"strconv"
 )
@@ -30,6 +31,19 @@ func listProcs() (map[int]int, error) {
 		}
 	}
 	return procs, nil
+}
+
+// parentOf returns pid's parent pid.
+func parentOf(pid int) (int, error) {
+	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return 0, err
+	}
+	ppid, ok := parseStatPPID(data)
+	if !ok {
+		return 0, errors.New("reaptree: cannot parse /proc stat")
+	}
+	return ppid, nil
 }
 
 // parseStatPPID extracts the parent pid from /proc/<pid>/stat. The command

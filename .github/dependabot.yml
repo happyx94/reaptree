@@ -15,3 +15,7 @@ updates:
       deps:
         patterns: ["*"]
     open-pull-requests-limit: 2
+    ignore:
+      # x/sys 0.31+ needs Go 1.23+; the module still supports Go 1.22.
+      - dependency-name: "golang.org/x/sys"
+        versions: [">= 0.31.0"]

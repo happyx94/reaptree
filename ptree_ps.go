@@ -13,14 +13,19 @@ import (
 	"strings"
 )
 
-// listProcs reads pid -> parent pid from ps.
-func listProcs() (map[int]int, error) {
+// listProcs reads pid -> parent pid from ps. Start times are not read here,
+// so the reuse check falls back to the parent check alone.
+func listProcs() (map[int]int, map[int]uint64, error) {
 	out, err := exec.Command("ps", "-A", "-o", "pid=", "-o", "ppid=").Output()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return parsePS(out), nil
+	return parsePS(out), nil, nil
 }
+
+// currentStart is not available without another ps call. It is never
+// called, because listProcs records no start times.
+func currentStart(int) (uint64, bool) { return 0, false }
 
 // parentOf returns pid's parent pid.
 func parentOf(pid int) (int, error) {

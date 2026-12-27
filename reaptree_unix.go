@@ -108,20 +108,29 @@ func killPID(pid int) error {
 		return errors.New("reaptree: refusing to kill pid 1")
 	}
 	self := os.Getpid()
-	procs, err := listProcs()
+	procs, starts, err := listProcs()
 	if err != nil {
 		return err
 	}
 	if isAncestor(procs, pid, self) {
 		return errInTree
 	}
-	if err := syscall.Kill(pid, syscall.SIGSTOP); err != nil {
-		return ignoreGone(err)
+	root, ok := pin(pid, starts[pid])
+	if !ok {
+		return nil
+	}
+	order := []*target{root}
+	defer func() {
+		for _, t := range order {
+			t.release()
+		}
+	}()
+	if err := root.send(syscall.SIGSTOP); err != nil {
+		return err
 	}
 	// Stop every descendant before killing anything. A stopped process
 	// cannot fork, so repeating the walk until nothing new appears gives the
 	// whole tree.
-	order := []int{pid}
 	seen := map[int]bool{pid: true, self: true}
 	var walkErr error
 	for i := 0; i < 50; i++ {
@@ -131,30 +140,36 @@ func killPID(pid int) error {
 				continue
 			}
 			seen[p] = true
-			if syscall.Kill(p, syscall.SIGSTOP) != nil {
-				continue
-			}
 			// The table was read before the stop; p may have exited and its
-			// pid been reused since. Keep it only if its parent is still one
-			// of ours.
-			if ppid, err := parentOf(p); err != nil || !seen[ppid] || ppid == self {
-				_ = syscall.Kill(p, syscall.SIGCONT)
+			// pid been reused since. pin skips it if its start time changed.
+			t, ok := pin(p, starts[p])
+			if !ok {
 				continue
 			}
-			order = append(order, p)
+			if t.send(syscall.SIGSTOP) != nil {
+				t.release()
+				continue
+			}
+			// Keep it only if its parent is still one of ours.
+			if ppid, err := parentOf(p); err != nil || !seen[ppid] || ppid == self {
+				_ = t.send(syscall.SIGCONT)
+				t.release()
+				continue
+			}
+			order = append(order, t)
 			grew = true
 		}
 		if !grew {
 			break
 		}
-		if procs, err = listProcs(); err != nil {
+		if procs, starts, err = listProcs(); err != nil {
 			walkErr = err
 			break
 		}
 	}
 	firstErr := walkErr
 	for i := len(order) - 1; i >= 0; i-- {
-		if err := ignoreGone(syscall.Kill(order[i], syscall.SIGKILL)); err != nil && firstErr == nil {
+		if err := order[i].send(syscall.SIGKILL); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
@@ -162,19 +177,31 @@ func killPID(pid int) error {
 }
 
 func signalTree(pid int, sig syscall.Signal) error {
-	procs, err := listProcs()
+	procs, starts, err := listProcs()
 	if err != nil {
 		return err
 	}
 	kids := descendants(procs, pid)
 	var firstErr error
 	for i := len(kids) - 1; i >= 0; i-- {
-		if err := ignoreGone(syscall.Kill(kids[i], sig)); err != nil && firstErr == nil {
+		// A descendant may have exited since the table was read; pin skips
+		// a pid that now belongs to another process.
+		t, ok := pin(kids[i], starts[kids[i]])
+		if !ok {
+			continue
+		}
+		if err := t.send(sig); err != nil && firstErr == nil {
 			firstErr = err
 		}
+		t.release()
 	}
-	if err := ignoreGone(syscall.Kill(pid, sig)); err != nil && firstErr == nil {
-		firstErr = err
+	// pid is cmd's own process, but Wait in another goroutine may reap it
+	// at any time, so it is pinned like the others.
+	if root, ok := pin(pid, starts[pid]); ok {
+		if err := root.send(sig); err != nil && firstErr == nil {
+			firstErr = err
+		}
+		root.release()
 	}
 	return firstErr
 }

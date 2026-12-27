@@ -92,7 +92,11 @@ effort: same process group code, with the process table read through `ps`.
   leads a new process group and its descendants join it. `Kill` sends SIGKILL to the
   group. `KillPID` reads `/proc` on Linux, `sysctl kern.proc.all` on macOS and
   `ps` elsewhere; it SIGSTOPs the whole tree before killing it so nothing can
-  fork in between.
+  fork in between. A pid can be reused between reading the table and sending
+  a signal, so on Linux each process is pinned with a pidfd (kernel 5.3+)
+  and signalled through it. On macOS, and on Linux without pidfds, the start
+  time from the table is checked again right before each signal. Other Unix
+  still relies on the parent pid check alone.
 - **Windows:** `Start` creates the child suspended, assigns it to a Job Object
   with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, then resumes it. Every
   descendant is in the job from the start and `Kill` terminates the job. The

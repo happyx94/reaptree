@@ -131,6 +131,13 @@ func Signal(cmd *exec.Cmd, sig os.Signal) error {
 // processes are terminated parent first and the table is walked again until
 // nothing new shows up.
 //
+// On Linux and macOS each process found in the table is checked against its
+// start time before it is signalled, so a pid reused by an unrelated process
+// in the meantime is skipped. On Linux the signal goes through a pidfd when
+// the kernel has them, so it can only reach the process found in the table.
+// [Signal] and [Kill] on a command without its own process group work the
+// same way.
+//
 // The pid must belong to a live process: a stale pid may have been reused by
 // an unrelated process.
 func KillPID(pid int) error {

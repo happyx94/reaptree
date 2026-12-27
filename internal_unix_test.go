@@ -35,7 +35,7 @@ func TestDescendants(t *testing.T) {
 }
 
 func TestListProcsSelf(t *testing.T) {
-	procs, err := listProcs()
+	procs, _, err := listProcs()
 	if err != nil {
 		t.Fatal(err)
 	}

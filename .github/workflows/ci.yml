@@ -38,6 +38,9 @@ jobs:
         go: ['1.26.x', 'stable']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    env:
+      # Test the matrix Go version as is, not a toolchain go.mod asks for.
+      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

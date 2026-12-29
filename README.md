@@ -18,7 +18,7 @@ all of it.
 go get github.com/happyx94/reaptree
 ```
 
-Needs Go 1.22 or newer. The only dependency is `golang.org/x/sys`.
+Needs Go 1.26 or newer. The only dependency is `golang.org/x/sys`.
 
 ## Usage
 

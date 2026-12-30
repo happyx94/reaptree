@@ -5,6 +5,8 @@ package reaptree_test
 
 import (
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -22,10 +24,11 @@ import (
 //
 // The parent passes its stdout and stderr to the leaf, like a shell does.
 const (
-	envMode = "REAPTREE_TEST_MODE" // "parent", "leaf" or "noop"
-	envDir  = "REAPTREE_TEST_DIR"  // where helpers write <role>.pid
-	envExit = "REAPTREE_TEST_EXIT" // "1": parent exits after starting the leaf
-	envTerm = "REAPTREE_TEST_TERM" // "exit": write <role>.term and exit on SIGTERM/Interrupt; "ignore"
+	envMode   = "REAPTREE_TEST_MODE"   // "parent", "leaf" or "noop"
+	envDir    = "REAPTREE_TEST_DIR"    // where helpers write <role>.pid
+	envExit   = "REAPTREE_TEST_EXIT"   // "1": parent exits after starting the leaf
+	envTerm   = "REAPTREE_TEST_TERM"   // "exit": write <role>.term and exit on SIGTERM/Interrupt; "ignore"
+	envListen = "REAPTREE_TEST_LISTEN" // "tcp", "tcp6" or "udp": parent holds a loopback port and writes it to "port"
 )
 
 func TestMain(m *testing.M) {
@@ -43,6 +46,9 @@ func TestMain(m *testing.M) {
 
 func runParent() {
 	handleTerm("parent")
+	if mode := os.Getenv(envListen); mode != "" {
+		listen(mode)
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		fail(err)
@@ -59,6 +65,40 @@ func runParent() {
 		os.Exit(0)
 	}
 	time.Sleep(10 * time.Minute)
+}
+
+// held keeps the parent's socket open (and away from finalizers).
+var held io.Closer
+
+// listen opens a loopback socket in the parent helper. The leaf does not
+// inherit it, so the parent is the only owner.
+func listen(mode string) {
+	var port int
+	switch mode {
+	case "tcp", "tcp6":
+		addr := "127.0.0.1:0"
+		if mode == "tcp6" {
+			addr = "[::1]:0"
+		}
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			if mode == "tcp6" {
+				writeMarker("port", "skip: no IPv6 loopback: "+err.Error())
+				os.Exit(0)
+			}
+			fail(err)
+		}
+		held, port = ln, ln.Addr().(*net.TCPAddr).Port
+	case "udp":
+		pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			fail(err)
+		}
+		held, port = pc, pc.LocalAddr().(*net.UDPAddr).Port
+	default:
+		fail(fmt.Errorf("unknown listen mode %q", mode))
+	}
+	writeMarker("port", strconv.Itoa(port))
 }
 
 func runLeaf() {

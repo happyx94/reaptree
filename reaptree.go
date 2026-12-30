@@ -21,6 +21,9 @@
 // For context cancellation, use [CommandContext], or set exec.Cmd.Cancel to
 // the function returned by [Cancel] to send a polite signal first.
 //
+// To free a port, [KillPort] kills whatever listens on it together with
+// everything it started. [PIDsOnPort] only looks.
+//
 // Platform notes:
 //
 //   - Unix: [Prepare] sets SysProcAttr.Setpgid. A descendant that moves to a
@@ -50,6 +53,8 @@ import (
 
 // ErrNotStarted is returned when a function needs a started command.
 var ErrNotStarted = errors.New("reaptree: command not started")
+
+var errInTree = errors.New("reaptree: refusing to kill a tree that contains the calling process")
 
 // unsupportedSignal is returned by Signal for signals the platform cannot
 // deliver to a tree. It wraps errors.ErrUnsupported.

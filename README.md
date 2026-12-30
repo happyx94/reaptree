@@ -3,7 +3,8 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/happyx94/reaptree.svg)](https://pkg.go.dev/github.com/happyx94/reaptree)
 [![CI](https://github.com/happyx94/reaptree/actions/workflows/ci.yml/badge.svg)](https://github.com/happyx94/reaptree/actions/workflows/ci.yml)
 
-Kill a whole process tree from Go's os/exec, on Linux, macOS and Windows.
+Kill a whole process tree from Go's os/exec, or free a port, on Linux, macOS
+and Windows.
 
 `cmd.Process.Kill()` and `exec.CommandContext` only kill the direct child.
 Whatever it started (`sh -c`, `npm run dev`, a test server) keeps running, and
@@ -69,6 +70,13 @@ A process you did not start:
 err := reaptree.KillPID(pid)
 ```
 
+Free a port, killing whatever listens on it and everything it started:
+
+```go
+killed, err := reaptree.KillPort(3000, reaptree.TCP) // [4312]
+pids, err := reaptree.PIDsOnPort(5353, reaptree.UDP) // only look
+```
+
 ## API
 
 | Function | What it does |
@@ -80,6 +88,8 @@ err := reaptree.KillPID(pid)
 | `CommandContext(ctx, name, args...)` | `exec.CommandContext` whose cancel kills the tree. Run it with `Start` + `Wait`. |
 | `Cancel(cmd, grace)` | A `cmd.Cancel` func: polite signal, then kill after `grace`. Needs a prepared command. |
 | `KillPID(pid)` | Walk the process table and kill pid and its descendants. Refuses its own process tree and pid 1. |
+| `PIDsOnPort(port, proto)` | Pids listening on a local TCP port, or bound to a UDP port, IPv4 and IPv6. |
+| `KillPort(port, proto)` | `KillPID` for each of those owners. Returns the owners it killed. |
 
 Processes that already exited are not an error.
 
@@ -104,6 +114,13 @@ effort: same process group code, with the process table read through `ps`.
   guarantee that notification, so still defer `Kill`.
   `KillPID` walks a Toolhelp snapshot, using process creation times to skip
   stale parent pids.
+- **Ports:** Linux reads `/proc/net` and `/proc/<pid>/fd` and needs no tools;
+  it tries `lsof` only when `/proc/net` can't be read or an owner is hidden.
+  macOS and other Unix run `lsof` with fixed arguments (stock FreeBSD needs
+  it installed). Windows calls
+  `GetExtendedTcpTable` and `GetExtendedUdpTable`. No shell is involved, and
+  only exact local port matches count: a client connected to 3000, or port
+  30000, is not an owner of 3000.
 
 ## Limits
 
@@ -127,10 +144,18 @@ effort: same process group code, with the process table read through `ps`.
   the console.
 - `Cancel` with a grace period on Windows without a job (`cmd.Run`) kills
   the tree as it was when the signal was sent.
+- `KillPort` kills the owner and what it started, not the owner's parent.
+  Owners that are your own process or one of its parents are skipped, and
+  so is pid 1 (systemd or launchd socket activation).
+- A port held by another user's process: on Linux `PIDsOnPort` returns a
+  `*PortOwnerError` (it matches `fs.ErrPermission`). With `lsof` the port
+  reads as free unless you run as root. Windows lists every owner, and
+  killing one you can't open fails. The System process (pid 4) holds ports
+  like 80 and 445 for `http.sys` services and can't be killed.
 
 ## See also
 
-- [reap-tree](https://github.com/happyx94/reap-tree): the same thing for Node.js.
+- [reap-tree](https://github.com/happyx94/reap-tree): the same thing for Node.js, including `killPort`.
 
 ## License
 

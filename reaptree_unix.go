@@ -101,8 +101,6 @@ func ignoreGone(err error) error {
 	return err
 }
 
-var errInTree = errors.New("reaptree: refusing to kill a tree that contains the calling process")
-
 func killPID(pid int) error {
 	if pid == 1 {
 		return errors.New("reaptree: refusing to kill pid 1")

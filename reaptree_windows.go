@@ -534,7 +534,7 @@ func killPID(pid int) error {
 	}
 	mine := ancestors(procs)
 	if mine[root.pid] {
-		return errors.New("reaptree: refusing to kill a tree that contains the calling process")
+		return errInTree
 	}
 	// Windows cannot freeze a tree, so kill parents first (a dead parent
 	// cannot spawn more) and walk again to catch children created in

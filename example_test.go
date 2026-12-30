@@ -49,6 +49,16 @@ func ExampleCancel() {
 	_ = cmd.Wait()
 }
 
+func ExampleKillPort() {
+	// Free port 3000 for a new dev server: whatever listens there goes,
+	// with everything it started.
+	killed, err := reaptree.KillPort(3000, reaptree.TCP)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("killed", killed)
+}
+
 func ExampleStart() {
 	cmd := exec.Command("sh", "-c", "sleep 60 & sleep 60")
 	if err := reaptree.Start(cmd); err != nil {
